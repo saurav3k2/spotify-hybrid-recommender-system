@@ -1,172 +1,74 @@
-# 🎧 Spotify Hybrid Recommender System
+# Spotify hybrid song recommender
 
-**An end-to-end, production-style music recommendation engine — from raw data to a CI/CD-automated, blue-green deployment on AWS.**
+Enter a song and artist to find related tracks and listen to available previews. The [Streamlit app](app.py) combines track features with listening patterns when both are available. It takes a seed track as input and does not require a listener profile.
 
-[![Python](https://img.shields.io/badge/Python-3.10-blue?logo=python)](https://www.python.org/)
-[![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker)](https://www.docker.com/)
-[![DVC](https://img.shields.io/badge/DVC-Data%20Versioning-945DD6?logo=dvc)](https://dvc.org/)
-[![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?logo=githubactions)](https://github.com/features/actions)
-[![AWS](https://img.shields.io/badge/AWS-CodeDeploy%20%7C%20Blue--Green-FF9900?logo=amazonaws)](https://aws.amazon.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[Ranking code](hybrid_recommendations.py) · [Data pipeline](dvc.yaml) · [Container build](dockerfile) · [Smoke test](test_app.py)
 
----
+## Try a recommendation
 
-## 📌 Overview
+Choose a song and artist from the catalog, select 5, 10, 15 or 20 results and click **Get Recommendations**. The app lowercases both inputs and checks the pair against its tables.
 
-This project builds a **hybrid music recommendation system** — combining **content-based filtering** and **collaborative filtering** into a single weighted model — and takes it all the way through a real **MLOps lifecycle**: data versioning, distributed processing, containerization, automated CI/CD, and a **zero-downtime blue-green deployment** on AWS.
+| Where the track appears | How the app ranks candidates |
+| --- | --- |
+| Filtered listening catalog | Blends normalized content and collaborative similarity scores |
+| Cleaned catalog only | Uses [content similarity](content_based_filtering.py) alone |
+| Neither table | Try another title and artist from the catalog |
 
-It's designed to mirror how recommender systems are actually shipped at streaming companies (Spotify, YouTube Music, etc.): personalized, diverse, and continuously deployable.
+The **Diversity in Recommendations** slider changes the blend. At 5, each signal gets half the weight. At 8, content contributes 20% and listening patterns contribute 80%. The slider controls weights directly. Measuring diversity requires a separate evaluation.
 
-**Business problem it solves:** generic, non-personalized recommendations hurt user engagement and retention. This system increases relevance and diversity of suggestions by blending *what a song sounds like* (content) with *how users actually interact with songs* (behavior).
+## Run locally
 
----
-
-## 🧠 Recommendation Approach
-
-The system was built in three progressive phases, each addressing a limitation of the previous:
-
-| Phase | Approach | Limitation it solves |
-|-------|----------|----------------------|
-| **I** | **Content-Based Filtering** — vectorizes song metadata (tags, artist, danceability, tempo, valence, key) and ranks similarity using **cosine similarity** | Cold-start friendly, but recommendations can feel repetitive ("more of the same") |
-| **II** | **Collaborative Filtering** — models user–item interactions at scale using **Dask** (parallelized DataFrames/Arrays across a client–scheduler–worker architecture) for distributed computation | Captures behavioral patterns, but suffers from sparsity/cold-start for new songs |
-| **III** | **Hybrid Model** — weighted ensemble: `Recommendation = α₁·(Content-Based) + α₂·(Collaborative Filtering)` | Combines both signals to boost personalization *and* diversity, improving user engagement and retention |
-
-**Why Dask?** The collaborative filtering stage needed to scale beyond a single machine's memory/CPU. Dask mirrors the familiar Pandas/NumPy API while parallelizing computation across cores and clusters via task graphs — enabling the pipeline to handle large interaction matrices without a full rewrite into a distributed framework like Spark.
-
----
-
-## 🏗️ System Architecture & Pipeline
-
-```
-Raw Data → EDA → Data Cleaning → Feature Transformation
-                                          │
-                  ┌───────────────────────┼───────────────────────┐
-                  ▼                                                ▼
-      Content-Based Filtering                          Collaborative Filtering
-   (TF-IDF / vectorization + cosine sim)              (Dask-based interaction matrix)
-                  │                                                │
-                  └───────────────────────┬────────────────────────┘
-                                           ▼
-                                Hybrid Recommender
-                          (weighted ensemble: α₁·CB + α₂·CF)
-                                           │
-                                           ▼
-                                    Flask Web App
-                                           │
-                                           ▼
-                         Docker Image → DVC-tracked artifacts
-                                           │
-                                           ▼
-                    GitHub Actions CI → Build & Push to Amazon ECR
-                                           │
-                                           ▼
-                AWS CodeDeploy → Blue-Green Deployment (EC2 / ALB)
-```
-
-**Key engineering pieces:**
-- **`data_cleaning.py`** — handles missing values, deduplication, and standardization of raw song/interaction data
-- **`transform_filtered_data.py`** — feature engineering and transformation for downstream models
-- **`content_based_filtering.py`** — metadata vectorization + cosine similarity engine
-- **`collaborative_filtering.py`** — Dask-powered interaction-matrix pipeline
-- **`hybrid_recommendations.py`** — weighted fusion of both recommenders
-- **`app.py`** — Flask application serving recommendations through a web interface
-- **`test_app.py`** — automated tests run in the CI pipeline
-- **DVC (`dvc.yaml`, `dvc.lock`, `.dvc/`)** — versions large data/model artifacts and defines a reproducible pipeline DAG, with a remote storage backend wired into CI
-- **`dockerfile`** — containerizes the app for consistent, portable deployment; images are tagged (via MLflow-informed versioning) for traceability across environments
-- **`.github/workflows/`** — CI pipeline that lints/tests code, builds the Docker image, and triggers deployment
-- **AWS CodeDeploy (Blue-Green)** — traffic is shifted from the "blue" (current) environment to the "green" (new) environment only after health checks pass, enabling **zero-downtime releases and instant rollback**
-
----
-
-## 📊 Evaluation
-
-Recommendation quality was assessed using standard **ranking and relevance metrics** for recommender systems (e.g., precision/recall@k, coverage, and diversity of recommendations) to validate that the hybrid approach outperformed either standalone method — the core justification for moving from Phase I/II to Phase III.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Tools |
-|---|---|
-| **Language** | Python 3.10 |
-| **Data Processing** | Pandas, NumPy, Dask (distributed/parallel computing) |
-| **ML / Similarity** | Scikit-learn (TF-IDF, cosine similarity) |
-| **Data Versioning** | DVC + remote storage |
-| **Experiment Tracking** | MLflow |
-| **Backend / Serving** | Flask |
-| **Containerization** | Docker |
-| **CI/CD** | GitHub Actions |
-| **Cloud & Deployment** | AWS (EC2, ECR, CodeDeploy, Application Load Balancer) — Blue-Green strategy |
-
----
-
-## 🚀 Getting Started
+Use Python 3.12 to match the container. Run commands from the repository root in a fresh virtual environment.
 
 ```bash
-# Clone the repo
-git clone https://github.com/saurav3k2/spotify-hybrid-recommender-system.git
-cd spotify-hybrid-recommender-system
-
-# Set up environment
-python -m venv venv
-source venv/bin/activate   # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-
-# Pull versioned data via DVC
-dvc pull
-
-# Reproduce the full pipeline (cleaning → transform → CB/CF → hybrid)
-dvc repro
-
-# Run the app locally
-python app.py
+python -m pip install -r requirements.txt
 ```
 
-**Run with Docker:**
+**Prepare the data** using one of these paths.
+
+- **Restore existing artifacts** with `dvc pull` if you have access to the configured remote.
+- **Rebuild from source** by placing authorized copies of `Music Info.csv` and `User Listening History.csv` in `data/`, then running `dvc repro`.
+
+The app loads data at startup. Check that these six files come from the same pipeline run before starting Streamlit or building the image.
+
+| DVC stage | Files used by the app under `data/` |
+| --- | --- |
+| [data_cleaning](data_cleaning.py) | `cleaned_data.csv` |
+| [transform_data](content_based_filtering.py) | `transformed_data.npz` |
+| [interaction_data](collaborative_filtering.py) | `collab_filtered_data.csv`, `interaction_matrix.npz`, `track_ids.npy` |
+| [transformed_filtered_data](transform_filtered_data.py) | `transformed_hybrid_data.npz` |
+
 ```bash
-docker build -t spotify-hybrid-recommender .
-docker run -p 5000:5000 spotify-hybrid-recommender
+python -m streamlit run app.py --server.port 8000
 ```
 
----
+Open [localhost:8000](http://localhost:8000). To find a valid pair for testing the hybrid path, run this in another terminal.
 
-## 📁 Project Structure
-
-```
-├── .github/workflows/       # CI/CD pipeline definitions
-├── .dvc/                    # DVC configuration and remote storage metadata
-├── data/                    # DVC-tracked datasets and pipeline artifacts
-├── app.py                   # Flask application entry point
-├── data_cleaning.py         # Data cleaning stage
-├── transform_filtered_data.py
-├── content_based_filtering.py
-├── collaborative_filtering.py
-├── hybrid_recommendations.py
-├── test_app.py              # Automated tests
-├── dockerfile                # Container definition
-├── dvc.yaml / dvc.lock       # Reproducible pipeline DAG
-└── requirements.txt
+```bash
+python -c "import pandas as pd; print(pd.read_csv('data/collab_filtered_data.csv', nrows=5)[['name','artist']])"
 ```
 
----
+### Docker alternative
 
-## 📈 Impact / Why This Matters
+The image bundles the six generated files. Build it after data preparation.
 
-- **Personalization → engagement:** hybrid approach directly targets the two business metrics that matter most to streaming platforms — *user engagement* and *user retention*.
-- **Production-ready, not notebook-only:** the project doesn't stop at a Jupyter notebook — it's versioned (DVC), containerized (Docker), tested and automated (GitHub Actions), and deployed with an industry-standard zero-downtime release strategy (Blue-Green on AWS).
-- **Scalability-aware:** Dask was deliberately chosen for the collaborative filtering stage to demonstrate awareness of distributed computing trade-offs at data scale.
+```bash
+docker build -f dockerfile -t spotify-hybrid .
+docker run --rm -p 127.0.0.1:8000:8000 spotify-hybrid
+```
 
----
+## Verify the application
 
-## 🔮 Future Improvements
-- Incorporate deep learning–based embeddings (e.g., Item2Vec/graph-based) for the collaborative filtering stage
-- Add a feature store and online feature serving for real-time personalization
-- Expand evaluation with A/B testing infrastructure
+With the app running, execute `python -m pytest -q test_app.py`. The test waits 60 seconds and checks for HTTP 200. It does not exercise the ranking logic.
 
----
+For a manual check, try the same track at slider positions 2 and 8. Inspect how the ranking changes, then try a track found only in the cleaned catalog to exercise the fallback.
 
-## 📬 Contact
+## Measuring recommendation quality
 
-**Saurav** — [GitHub](https://github.com/saurav3k2)
+A fair benchmark would hold out listening events before building the interaction matrix. For each eligible listener, use an earlier track as the seed and held-out tracks as relevant items. Compare content-only, collaborative-only and hybrid rankings on the same seeds and candidate pool.
 
-If you found this project interesting, a ⭐ on the repo is appreciated!
+Report Precision@10, Recall@10 and catalog coverage alongside the number of evaluated listeners. Report fallback frequency separately. No measured ranking advantage is claimed here.
+
+## Author
+
+[Saurav Kumar](https://github.com/saurav3k2)
